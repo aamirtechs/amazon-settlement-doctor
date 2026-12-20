@@ -1,0 +1,23 @@
+settlement-id	settlement-start-date	settlement-end-date	deposit-date	total-amount	currency	transaction-type	order-id	merchant-order-id	adjustment-id	shipment-id	marketplace-name	amount-type	amount-description	amount	fulfillment-id	posted-date	posted-date-time	order-item-code	merchant-order-item-id	merchant-adjustment-item-id	sku	quantity-purchased	promotion-id
+STL-300	2026-12-01	2026-12-14	2026-12-16	175.50	USD																		
+STL-300					USD	Order	333-0000001-0000001				Amazon.com	ItemPrice	Principal	80.00	AFN	2026-12-03					SKU-A	2	
+STL-300					USD	Order	333-0000001-0000001				Amazon.com	ItemFees	Commission	-12.00	AFN	2026-12-03					SKU-A		
+STL-300					USD	Order	333-0000001-0000001				Amazon.com	ItemFees	Commission	-12.00	AFN	2026-12-03					SKU-A		
+STL-300					USD	Order	333-0000002-0000002				Amazon.com	ItemPrice	Principal	30.00	AFN	2026-12-04					SKU-B	1	
+STL-300					USD	Refund	333-0000002-0000002				Amazon.com	ItemPrice	Principal	-45.00	AFN	2026-12-06					SKU-B	1	
+STL-300					USD	Refund	333-0000008-0000008				Amazon.com	ItemPrice	Principal	-18.00	AFN	2026-12-07					SKU-C	1	
+STL-300					USD	Chargeback					Amazon.com	Other	Chargeback	-55.00	AFN	2026-12-08							
+STL-300					USD	Order					Amazon.com	ItemPrice	Principal	25.00	AFN	2026-12-08					SKU-D	1	
+STL-300					USD	Order	333-0000003-0000003				Amazon.com	ItemPrice	Principal	10.00	AFN	2026-12-09					SKU-E	0	
+STL-300					USD	Order	333-0000003-0000003				Amazon.com	ItemFees	Commission	-9.00	AFN	2026-12-09					SKU-E		
+STL-300					USD	Order	333-0000004-0000004				Amazon.com	ItemPrice	Principal	60.00	AFN	2026-12-25					SKU-F	1	
+STL-300					USD	Order	333-0000005-0000005				Amazon.com	ItemPrice	Principal	40.00	AFN	2026-11-20					SKU-G	1	
+STL-300					EUR	Order	333-0000006-0000006				Amazon.com	ItemPrice	Principal	35.00	AFN	2026-12-10					SKU-H	1	
+STL-300					USD	other-transaction					Amazon.com	Other	Reserve Hold	-30.00	AFN	2026-12-11							
+STL-300					USD	Adjustment					Amazon.com	Other	Warehouse Adjustment	-2.00	AFN	2026-12-11					SKU-A		
+STL-300					USD	Adjustment					Amazon.com	Other	Warehouse Adjustment	-2.50	AFN	2026-12-12					SKU-A		
+STL-300					USD	Adjustment					Amazon.com	Other	Warehouse Adjustment	-1.00	AFN	2026-12-12					SKU-A		
+STL-300					USD	Order	333-0000007-0000007				Amazon.com	ItemPrice	Principal	not-a-number	AFN	2026-12-12					SKU-I	1	
+STL-300					USD	Order	333-0000007-0000007				Amazon.com	ItemFees	Commission	-3.00	AFN	not-a-date					SKU-I		
+STL-300					USD	Order	333-0000009-0000009				Amazon.com	ItemPrice	Principal	-15.00	AFN	2026-12-13					SKU-J	1	
+STL-300	Order	333-9999999-9999999	ItemPrice	Principal	99.00	extra-cell

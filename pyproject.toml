@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "amazon-settlement-doctor"
+version = "1.0.0"
+description = "Offline auditor for an Amazon Seller Central settlement report (flat file V2, TSV or CSV): totals that do not add up, duplicate lines, refunds over the sale, fee rate outliers per SKU, reserve holds, repeated small adjustment leaks, chargebacks with no order id and mixed currencies"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+
+[project.scripts]
+amazon-settlement-doctor = "amazon_settlement_doctor:main_entry"
+
+[tool.setuptools]
+py-modules = ["amazon_settlement_doctor"]

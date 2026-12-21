@@ -781,6 +781,35 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(summary["top_skus_by_sales"][0]["sku"],
                          "SKU-B")
 
+    def test_per_sku_includes_only_sold_principal_units(self):
+        rows = [sale(qty="2"), sale(order="ORD-2", qty="3"),
+                sale(qty="4", amount="bad"), sale(qty="5", amount="0"),
+                sale(qty="6", amount="-1.00"), refund(qty="1"),
+                fee(**{"quantity-purchased": "7"})]
+        _, _, _, summary = audit_text(make_text(rows))
+        self.assertEqual(summary["per_sku"][0]["units"], 5)
+
+    def test_per_sku_without_sales_and_tied_net(self):
+        rows = [fee(sku="SKU-B"), refund(sku="SKU-A", amount="-15.00"),
+                fee(sku="", amount="-1.00")]
+        _, _, findings, summary = audit_text(make_text(rows))
+        entries = summary["per_sku"]
+        self.assertEqual([e["sku"] for e in entries], ["SKU-A", "SKU-B"])
+        self.assertEqual(summary["top_skus_by_sales"], [])
+        for entry in entries:
+            self.assertEqual(entry["units"], 0)
+            self.assertIsNone(entry["fee_rate_percent"])
+        text = doctor.render_text(summary, findings,
+                                  doctor.default_opts(), AS_OF)
+        self.assertIn("SKU-A 0 0.00 0.00 15.00 -15.00 -",
+                      " ".join(text.split()))
+
+    def test_sku_column_with_no_values(self):
+        for rows in ([], [sale(sku="")]):
+            with self.subTest(rows=rows):
+                _, _, _, summary = audit_text(make_text(rows))
+                self.assertEqual(summary["per_sku"], [])
+
     def test_counts(self):
         rows = [sale(), fee(), refund(amount="-10.00")]
         _, _, _, summary = audit_text(make_text(rows))
@@ -884,6 +913,47 @@ class RenderAndCliTests(unittest.TestCase):
         self.assertEqual(report["tool"],
                          "amazon-settlement-doctor")
         self.assertEqual(report["summary"]["net_total"], "85.00")
+
+    def test_per_sku_reports_lowest_net_first(self):
+        rows = [sale(qty="2"), fee(), refund(amount="-30.00"),
+                fee(amount="3.00", **{"transaction-type": "Refund"}),
+                sale(amount="4.25", **{"amount-description": "Shipping"}),
+                sale(order="ORD-2", sku="SKU-B", amount="20.00"),
+                fee(order="ORD-2", sku="SKU-B", amount="-2.50"),
+                refund(order="ORD-2", sku="SKU-B", amount="-20.00")]
+        path = self.write_temp(make_text(rows))
+        args = [path, "--as-of", "2026-12-19"]
+        code, out, _ = run_cli(args + ["--json"])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["summary"]["per_sku"], [
+            {"sku": "SKU-B", "units": 1, "gross_sales": "20.00",
+             "fees": "2.50", "refunds": "20.00", "net": "-2.50",
+             "fee_rate_percent": 12.5},
+            {"sku": "SKU-A", "units": 2, "gross_sales": "100.00",
+             "fees": "12.00", "refunds": "30.00", "net": "62.25",
+             "fee_rate_percent": 12.0},
+        ])
+        code, out, _ = run_cli(args)
+        self.assertEqual(code, 0)
+        table = out.split("Per-SKU totals (lowest net first):\n")[1]
+        self.assertEqual([line.split() for line in table.splitlines()[1:3]], [
+            ["SKU-B", "1", "20.00", "2.50", "20.00", "-2.50", "12.5%"],
+            ["SKU-A", "2", "100.00", "12.00", "30.00", "62.25", "12.0%"],
+        ])
+
+    def test_no_sku_column_omits_breakdown(self):
+        headers = [header for header in HEADERS if header != "sku"]
+        path = self.write_temp(make_text([sale(), fee()], headers=headers))
+        args = [path, "--as-of", "2026-12-19"]
+        code, out, _ = run_cli(args + ["--json"])
+        self.assertEqual(code, 0)
+        summary = json.loads(out)["summary"]
+        self.assertNotIn("per_sku", summary)
+        self.assertEqual(summary["top_skus_by_sales"], [])
+        self.assertEqual(summary["net_total"], "85.00")
+        code, out, _ = run_cli(args)
+        self.assertEqual(code, 0)
+        self.assertNotIn("Per-SKU", out)
 
     def test_cli_format_csv(self):
         path = self.write_temp(make_text([sale(order="")]))

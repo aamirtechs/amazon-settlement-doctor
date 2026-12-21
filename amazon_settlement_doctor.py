@@ -463,10 +463,17 @@ def parse_settlement(path, as_of):
     return _parse_reader(reader, path, as_of)
 
 
+class _DetailLines(list):
+    """Keep the SKU header flag even when there are no detail rows."""
+
+    def __init__(self, has_sku_column):
+        super().__init__()
+        self.has_sku_column = has_sku_column
+
+
 def _parse_reader(reader, source, as_of):
     """Parse rows from a csv reader into lines and settlements."""
     findings = []
-    lines = []
     settlements = {}
     try:
         header = next(reader)
@@ -491,6 +498,8 @@ def _parse_reader(reader, source, as_of):
             "type, order id, or amount description column "
             "(header is: %s)"
             % (source, ", ".join(name.strip() for name in header)))
+
+    lines = _DetailLines("sku" in columns)
 
     def cell(row, field):
         index = columns.get(field)
@@ -595,7 +604,7 @@ def _parse_reader(reader, source, as_of):
             "has_quantity_column": "quantity" in columns,
             "has_posted_column": ("posted_date" in columns
                                   or "posted_datetime" in columns),
-            "has_sku_column": "sku" in columns,
+            "has_sku_column": lines.has_sku_column,
             "has_currency_column": "currency" in columns,
         }
         if currency:
@@ -958,6 +967,12 @@ def risk_level(score):
     return "LOW"
 
 
+def _percent_of_sales(value, gross_sales):
+    if gross_sales > ZERO:
+        return round(float(value / gross_sales * 100), 1)
+    return None
+
+
 def summarize(lines, settlements, findings):
     """Return the summary counts and money totals."""
     errors = [item for item in findings
@@ -977,17 +992,30 @@ def summarize(lines, settlements, findings):
     refunds = ZERO
     fees = ZERO
     net = ZERO
+    sku_totals = defaultdict(lambda: {
+        "units": 0, "gross_sales": ZERO, "fees": ZERO,
+        "refunds": ZERO, "net": ZERO})
     for line in lines:
-        if line["amount"] is None:
+        amount = line["amount"]
+        if amount is None:
             continue
-        net += line["amount"]
-        if is_order(line) and is_principal(line) \
-                and line["amount"] > ZERO:
-            gross_sales += line["amount"]
-        if is_refund(line) and is_principal(line):
-            refunds += abs(line["amount"])
-        if is_fee(line):
-            fees -= line["amount"]
+        principal = is_principal(line)
+        sold = principal and is_order(line) and amount > ZERO
+        sale = amount if sold else ZERO
+        refund = abs(amount) if principal and is_refund(line) else ZERO
+        fee = amount if is_fee(line) else ZERO
+        net += amount
+        gross_sales += sale
+        refunds += refund
+        fees -= fee
+        if line["sku"]:
+            entry = sku_totals[line["sku"]]
+            if sold:
+                entry["units"] += line["quantity"] or 0
+            entry["gross_sales"] += sale
+            entry["fees"] -= fee
+            entry["refunds"] += refund
+            entry["net"] += amount
     stated_total = None
     stated_values = []
     for record in settlements.values():
@@ -1012,17 +1040,13 @@ def summarize(lines, settlements, findings):
     for entry in fee_totals:
         entry["total"] = money_text(entry["total"])
 
-    sku_sales = defaultdict(lambda: ZERO)
-    for line in lines:
-        if line["sku"] and line["amount"] is not None \
-                and is_order(line) and is_principal(line) \
-                and line["amount"] > ZERO:
-            sku_sales[line["sku"]] += line["amount"]
+    sku_sales = [(sku, entry["gross_sales"])
+                 for sku, entry in sku_totals.items()
+                 if entry["gross_sales"] > ZERO]
     top_skus = [
         {"sku": sku, "sales": money_text(total)}
         for sku, total in sorted(
-            sku_sales.items(),
-            key=lambda item: (-item[1], item[0]))[:5]]
+            sku_sales, key=lambda item: (-item[1], item[0]))[:5]]
 
     per_settlement = []
     lines_by_settlement = defaultdict(list)
@@ -1099,13 +1123,7 @@ def summarize(lines, settlements, findings):
     health = max(0, 100 - (100 * len(errors)
                            + 20 * len(warnings)) // denom)
     by_code = Counter(item.code for item in findings)
-    refund_rate = None
-    if gross_sales > ZERO:
-        refund_rate = round(float(refunds / gross_sales * 100), 1)
-    fee_rate = None
-    if gross_sales > ZERO:
-        fee_rate = round(float(fees / gross_sales * 100), 1)
-    return {
+    summary = {
         "lines": len(lines),
         "settlements": len(settlements),
         "orders": len(orders),
@@ -1120,8 +1138,8 @@ def summarize(lines, settlements, findings):
         "net_total": money_text(net),
         "stated_total": (money_text(stated_total)
                          if stated_total is not None else None),
-        "refund_rate_percent": refund_rate,
-        "fee_rate_percent": fee_rate,
+        "refund_rate_percent": _percent_of_sales(refunds, gross_sales),
+        "fee_rate_percent": _percent_of_sales(fees, gross_sales),
         "transaction_counts": dict(transaction_counts.most_common()),
         "amount_type_counts": dict(amount_type_counts.most_common()),
         "currency_counts": dict(currency_counts.most_common()),
@@ -1133,6 +1151,21 @@ def summarize(lines, settlements, findings):
         "per_order": per_order,
         "findings_by_code": dict(by_code.most_common()),
     }
+    if getattr(lines, "has_sku_column", False) or sku_totals:
+        summary["per_sku"] = []
+        for sku, entry in sorted(sku_totals.items(),
+                                 key=lambda item: (item[1]["net"], item[0])):
+            summary["per_sku"].append({
+                "sku": sku,
+                "units": entry["units"],
+                "gross_sales": money_text(entry["gross_sales"]),
+                "fees": money_text(entry["fees"]),
+                "refunds": money_text(entry["refunds"]),
+                "net": money_text(entry["net"]),
+                "fee_rate_percent": _percent_of_sales(
+                    entry["fees"], entry["gross_sales"]),
+            })
+    return summary
 
 
 def render_text(summary, findings, opts, as_of):
@@ -1217,6 +1250,18 @@ def render_text(summary, findings, opts, as_of):
                             entry["net"], entry["errors"],
                             entry["warnings"], entry["score"],
                             entry["risk"]))
+    if summary.get("per_sku"):
+        lines.append("")
+        lines.append("Per-SKU totals (lowest net first):")
+        row = "%-20s %6s %11s %10s %10s %10s %9s"
+        lines.append(row % ("sku", "units", "gross sales", "fees",
+                            "refunds", "net", "fee rate"))
+        for entry in summary["per_sku"]:
+            rate = entry["fee_rate_percent"]
+            lines.append(row % (entry["sku"], entry["units"],
+                                entry["gross_sales"], entry["fees"],
+                                entry["refunds"], entry["net"],
+                                "%.1f%%" % rate if rate is not None else "-"))
     if findings:
         lines.append("")
         lines.append("Findings by code:")

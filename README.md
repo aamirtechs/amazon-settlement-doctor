@@ -190,7 +190,8 @@ order                sku               lines        net errors warnings score ri
 333-0000006-0000006  SKU-H                 1      35.00      1        0    10 MEDIUM
 ```
 
-Every finding then prints grouped by code, with the order
+The per-SKU table follows the order table. Findings
+then print grouped by code, with the order
 id, SKU, or settlement it belongs to and what is wrong.
 The sample exits 1. Its 10 errors and 7 warnings cover
 nearly every check in the tool: detail lines summing to
@@ -303,6 +304,21 @@ at 20 or more, MEDIUM at 6 or more), and findings by
 code. In JSON, money totals are exact two place strings,
 never floats.
 
+## Per-SKU totals
+
+With a `sku` column, the text report and JSON
+`summary.per_sku` list products by lowest net first,
+breaking ties by SKU. Units and gross sales count only
+positive order principal lines. Refunds count principal
+only, and fee credits reduce fees. Net includes every
+readable amount for the SKU, including shipping.
+`fee_rate_percent` is fees divided by gross sales as a
+percentage, or `null` (`-` in text) without sales.
+
+Blank SKUs contribute to the overall totals only. If no
+SKU has a readable amount, the JSON list is empty. Without
+a SKU column, both reports omit the breakdown.
+
 ## Health score
 
 ```text
@@ -356,7 +372,7 @@ periods over time, not a grade.
 python3 -m unittest discover -s tests
 ```
 
-142 tests, zero dependencies. Samples live in `samples/`
+147 tests, zero dependencies. Samples live in `samples/`
 and are covered by the test suite, so the numbers in this
 README cannot drift silently.
 

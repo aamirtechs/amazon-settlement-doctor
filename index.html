@@ -1315,21 +1315,35 @@ function audit(lines, settlements, asOf, opts) {
     }
   });
 
+  var orderNet = new Map();
+  var orderCurrencies = new Map();
+  var firstSaleLine = new Map();
   var salePrincipal = new Map();
   var refundPrincipal = new Map();
   var firstRefundLine = new Map();
   lines.forEach(function (line) {
-    if (!line.order_id || line.amount === null ||
-        !isPrincipal(line)) return;
+    var orderId = line.order_id;
+    if (!orderId) return;
+    if (line.currency) {
+      if (!orderCurrencies.has(orderId))
+        orderCurrencies.set(orderId, new Set());
+      orderCurrencies.get(orderId).add(line.currency);
+    }
+    if (line.amount === null) return;
+    orderNet.set(orderId, decAdd(
+      orderNet.get(orderId) || DEC_ZERO, line.amount));
+    if (!isPrincipal(line)) return;
     if (isOrder(line)) {
-      salePrincipal.set(line.order_id, decAdd(
-        salePrincipal.get(line.order_id) || DEC_ZERO, line.amount));
+      salePrincipal.set(orderId, decAdd(
+        salePrincipal.get(orderId) || DEC_ZERO, line.amount));
+      if (decCmp(line.amount, DEC_ZERO) > 0 && !firstSaleLine.has(orderId))
+        firstSaleLine.set(orderId, line);
     } else if (isRefund(line)) {
-      refundPrincipal.set(line.order_id, decAdd(
-        refundPrincipal.get(line.order_id) || DEC_ZERO,
+      refundPrincipal.set(orderId, decAdd(
+        refundPrincipal.get(orderId) || DEC_ZERO,
         decAbsContext(line.amount)));
-      if (!firstRefundLine.has(line.order_id))
-        firstRefundLine.set(line.order_id, line);
+      if (!firstRefundLine.has(orderId))
+        firstRefundLine.set(orderId, line);
     }
   });
   sortedKeys(refundPrincipal).forEach(function (orderId) {
@@ -1349,6 +1363,17 @@ function audit(lines, settlements, asOf, opts) {
           " is more than the original sale principal " +
           moneyText(sold) + " for this order", line.line);
     }
+  });
+
+  sortedKeys(salePrincipal).forEach(function (orderId) {
+    var sold = salePrincipal.get(orderId);
+    var net = orderNet.get(orderId);
+    var currencies = orderCurrencies.get(orderId);
+    if (decCmp(sold, DEC_ZERO) <= 0 || decCmp(net, DEC_ZERO) >= 0 ||
+        (currencies && currencies.size > 1)) return;
+    add(orderId, "negative-order-net", "warning",
+        "sale principal of " + moneyText(sold) + " leaves a net of " +
+        moneyText(net) + " for this order", firstSaleLine.get(orderId).line);
   });
 
   var skuSales = new Map();

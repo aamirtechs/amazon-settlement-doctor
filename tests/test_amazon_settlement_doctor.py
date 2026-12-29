@@ -452,6 +452,66 @@ class RefundTests(unittest.TestCase):
         self.assertIn("sign-anomaly", codes(findings))
 
 
+class NegativeOrderNetTests(unittest.TestCase):
+    def test_fees_leave_one_order_a_cent_under(self):
+        rows = [sale(amount="10.00"), fee(amount="-1.50"),
+                fee(description="FBAPerUnitFulfillmentFee",
+                    amount="-8.51"), sale(order="ORD-2", amount="40.00")]
+        _, _, findings, summary = audit_text(make_text(rows))
+        self.assertEqual(summary["net_total"], "39.99")
+        self.assertEqual(codes(findings), ["negative-order-net"])
+        finding = findings[0]
+        self.assertEqual(finding.subject, "ORD-1")
+        self.assertEqual(finding.severity, "warning")
+        self.assertEqual(finding.line, 3)
+        self.assertIn("10.00", finding.message)
+        self.assertIn("-0.01", finding.message)
+        self.assertEqual(summary["per_order"][0]["score"], 3)
+        self.assertEqual(summary["per_settlement"][0]["warnings"], 1)
+
+    def test_refund_fee_credit_at_break_even(self):
+        for credit, expected in (("14.99", ["negative-order-net"]),
+                                 ("15.00", []), ("15.01", [])):
+            with self.subTest(credit=credit):
+                rows = [sale(amount="60.00"), sale(amount="40.00"),
+                        fee(), refund(), fee(amount=credit, **{
+                            "transaction-type": "Refund"}),
+                        sale(order="ORD-2")]
+                _, _, findings, _ = audit_text(make_text(rows))
+                self.assertEqual(codes(findings), expected)
+                if expected:
+                    self.assertIn("100.00", findings[0].message)
+                    self.assertIn("-0.01", findings[0].message)
+
+    def test_needs_order_id_and_positive_sale(self):
+        for rows in ([refund()], [fee()], [sale(amount="0"), fee()],
+                     [sale(amount="-1")], [sale(amount="bad"), fee()],
+                     [sale(amount=""), fee()],
+                     [sale(order="", amount="1"), fee(order="")]):
+            with self.subTest(rows=rows):
+                _, _, findings, _ = audit_text(make_text(rows))
+                self.assertNotIn("negative-order-net", codes(findings))
+
+    def test_shipping_counts_without_sku_or_currency(self):
+        headers = ["transaction-type", "order-id",
+                   "amount-description", "amount"]
+        rows = [fee(), sale(amount="10.00"), sale(order="ORD-2")]
+        _, _, findings, _ = audit_text(make_text(
+            rows, headers=headers, stated=None))
+        self.assertEqual(codes(findings), ["negative-order-net"])
+        self.assertEqual(findings[0].line, 3)
+        rows.append(sale(amount="5.00", **{"amount-description": "Shipping"}))
+        _, _, findings, _ = audit_text(make_text(
+            rows, headers=headers, stated=None))
+        self.assertEqual(findings, [])
+
+    def test_mixed_currencies_on_one_order(self):
+        rows = [sale(amount="10.00"), fee(currency="EUR")]
+        _, _, findings, _ = audit_text(make_text(rows))
+        self.assertIn("currency-mixing", codes(findings))
+        self.assertNotIn("negative-order-net", codes(findings))
+
+
 class FeeRateTests(unittest.TestCase):
     def test_normal_fee_rate_clean(self):
         _, _, findings, _ = audit_text(make_text([sale(), fee()]))
@@ -946,8 +1006,11 @@ class SampleTests(unittest.TestCase):
         code, out, _ = self.run_sample("clean.csv")
         self.assertEqual(code, 0)
         self.assertIn("Lines: 12", out)
-        self.assertIn("Health score: 100/100", out)
-        self.assertIn("Errors: 0  Warnings: 0", out)
+        self.assertIn("Health score: 99/100", out)
+        self.assertIn("Errors: 0  Warnings: 1", out)
+        self.assertIn("negative-order-net x1", out)
+        self.assertIn("111-0000003-0000003: sale principal of 20.00 "
+                      "leaves a net of -0.60 for this order", out)
 
     def test_warnings_only_sample(self):
         code, out, _ = self.run_sample("warnings-only.csv")
@@ -965,8 +1028,8 @@ class SampleTests(unittest.TestCase):
         code, out, _ = self.run_sample("sample.tsv")
         self.assertEqual(code, 1)
         self.assertIn("Lines: 20", out)
-        self.assertIn("Errors: 10  Warnings: 7", out)
-        self.assertIn("Health score: 43/100", out)
+        self.assertIn("Errors: 10  Warnings: 8", out)
+        self.assertIn("Health score: 42/100", out)
 
     def test_messy_sample_codes(self):
         path = os.path.join(SAMPLES, "sample.tsv")
@@ -977,6 +1040,7 @@ class SampleTests(unittest.TestCase):
         for expected in (
                 "settlement-total-mismatch", "duplicate-line",
                 "refund-exceeds-sale", "refund-no-sale",
+                "negative-order-net",
                 "fee-rate-outlier", "reserve-hold",
                 "zero-quantity-amount", "future-posted-date",
                 "outside-settlement-period", "currency-mixing",

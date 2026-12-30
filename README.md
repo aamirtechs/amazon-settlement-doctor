@@ -146,8 +146,8 @@ malformed, so 20 detail lines), first 45 lines:
 amazon-settlement-doctor 1.0.0
 Lines: 20  Settlements: 1  Orders: 9  SKUs: 10
 Audit date: 2026-12-19 00:00  Tolerance: 0.01  Max fee rate: 50.0%
-Health score: 43/100
-Errors: 10  Warnings: 7
+Health score: 42/100
+Errors: 10  Warnings: 8
 Gross sales: 280.00  Refunds: 63.00  Fees: 36.00  Net: 75.50
 Stated total: 175.50
 Refund rate: 22.5% of gross sales  Fee rate: 12.9% of gross sales
@@ -179,20 +179,20 @@ Top SKUs by sales:
 
 Per-settlement table:
 settlement            lines        net     stated errors warnings
-STL-300                  20      75.50     175.50      9        7
+STL-300                  20      75.50     175.50      9        8
 
 Per-order health table (riskiest first):
 order                sku               lines        net errors warnings score risk  
 333-0000007-0000007  SKU-I                 2      -3.00      2        0    20 HIGH  
+333-0000002-0000002  SKU-B                 2     -15.00      1        1    13 MEDIUM
 333-0000001-0000001  SKU-A                 3      56.00      1        0    10 MEDIUM
-333-0000002-0000002  SKU-B                 2     -15.00      1        0    10 MEDIUM
 333-0000004-0000004  SKU-F                 1      60.00      1        0    10 MEDIUM
 333-0000006-0000006  SKU-H                 1      35.00      1        0    10 MEDIUM
 ```
 
 Every finding then prints grouped by code, with the order
 id, SKU, or settlement it belongs to and what is wrong.
-The sample exits 1. Its 10 errors and 7 warnings cover
+The sample exits 1. Its 10 errors and 8 warnings cover
 nearly every check in the tool: detail lines summing to
 75.50 against a stated total of 175.50, a commission line
 charged twice, a refund of 45.00 on a 30.00 sale, a
@@ -203,15 +203,16 @@ warnings for a SKU whose fees take 90 percent of its item
 price, a refund with no sale in the file, a 30.00 reserve
 hold, three small warehouse adjustments, a principal line
 with zero quantity, a line posted before the settlement
-period, and a negative order principal.
+period, a negative order principal, and the order that
+nets -15.00 after the 45.00 refund.
 
 The other bundled samples:
 
-* `samples/clean.csv`: 12 lines, 0 errors, 0 warnings,
-  health 100/100, exit 0. Three orders, one full refund
-  with its commission credit, shipping, FBA fees, and a
-  subscription fee, summing exactly to the stated total
-  of 81.91.
+* `samples/clean.csv` has 12 lines, 0 errors, 1 warning,
+  health 99/100, exit 0 by default and exit 1 with
+  `--strict`. The lines sum to the stated total of 81.91.
+  The full refund on SKU-C leaves a net of -0.60 because
+  only 2.40 of the 3.00 commission was credited back.
 * `samples/warnings-only.csv`: 12 lines, 0 errors, 6
   warnings (a fee rate outlier, a refund with no sale in
   the file, a reserve hold, three repeated small
@@ -262,6 +263,12 @@ Warnings:
 * `refund-no-sale`: refund principal with no matching
   sale in this file. The sale may sit in an earlier
   settlement, but check the order was not refunded twice.
+* `negative-order-net` flags an order with positive sale
+  principal that nets below zero, even by one cent.
+  The net includes every readable amount for the order
+  across the file, including shipping and fee credits.
+  The check skips orders with more than one recorded
+  currency.
 * `fee-rate-outlier`: net fees for a SKU pass
   `--max-fee-rate` (default 50 percent) of its item
   price. Fee credits on refunds net against fees.
@@ -356,7 +363,7 @@ periods over time, not a grade.
 python3 -m unittest discover -s tests
 ```
 
-142 tests, zero dependencies. Samples live in `samples/`
+147 tests, zero dependencies. Samples live in `samples/`
 and are covered by the test suite, so the numbers in this
 README cannot drift silently.
 

@@ -800,19 +800,33 @@ def audit(lines, settlements, as_of, opts):
         else:
             seen[key] = line
 
-    # Refunds judged against the sale in the same file.
+    # Match sales and refunds by order across the file.
+    # The order net includes every readable amount, just
+    # as in the per-order health table.
+    order_net = defaultdict(lambda: ZERO)
+    order_currencies = defaultdict(set)
+    first_sale_line = {}
     sale_principal = defaultdict(lambda: ZERO)
     refund_principal = defaultdict(lambda: ZERO)
     first_refund_line = {}
     for line in lines:
-        if not line["order_id"] or line["amount"] is None \
-                or not is_principal(line):
+        order_id = line["order_id"]
+        if not order_id:
+            continue
+        if line["currency"]:
+            order_currencies[order_id].add(line["currency"])
+        if line["amount"] is None:
+            continue
+        order_net[order_id] += line["amount"]
+        if not is_principal(line):
             continue
         if is_order(line):
-            sale_principal[line["order_id"]] += line["amount"]
+            sale_principal[order_id] += line["amount"]
+            if line["amount"] > ZERO:
+                first_sale_line.setdefault(order_id, line)
         elif is_refund(line):
-            refund_principal[line["order_id"]] += abs(line["amount"])
-            first_refund_line.setdefault(line["order_id"], line)
+            refund_principal[order_id] += abs(line["amount"])
+            first_refund_line.setdefault(order_id, line)
     for order_id in sorted(refund_principal):
         refunded = refund_principal[order_id]
         sold = sale_principal.get(order_id)
@@ -830,6 +844,17 @@ def audit(lines, settlements, as_of, opts):
                 "original sale principal %s for this order"
                 % (money_text(refunded), money_text(sold)),
                 line=line["line"])
+
+    for order_id in sorted(sale_principal):
+        sold = sale_principal[order_id]
+        net = order_net[order_id]
+        if sold <= ZERO or net >= ZERO \
+                or len(order_currencies[order_id]) > 1:
+            continue
+        add(order_id, "negative-order-net", "warning",
+            "sale principal of %s leaves a net of %s for "
+            "this order" % (money_text(sold), money_text(net)),
+            line=first_sale_line[order_id]["line"])
 
     # Fee rate per SKU: net fees as a share of item
     # price. Fee credits on refunds net against fees.
